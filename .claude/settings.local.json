@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git -C \"C:/Users/omarb/Documents/code/ai-fitness-app\" rev-parse --show-toplevel)"
+      "Bash(git -C \"C:/Users/omarb/Documents/code/ai-fitness-app\" rev-parse --show-toplevel)",
+      "Bash(git -C \"C:\\\\Users\\\\tsmka\\\\ai-fitness-app\\\\.claude\\\\worktrees\\\\gifted-almeida\" log --oneline -10)"
     ]
   }
 }
