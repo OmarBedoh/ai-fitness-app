@@ -432,6 +432,80 @@ function writeInitialVersion(profile) {
   });
 }
 
+// ── Check-in driven plan generator ───────────────────────────────────────────
+// Ref: DISPATCH: NEXT PHASE — PLAN GENERATOR IMPLEMENTATION
+// Input: { user_id, goal, experience, days_per_week, check_in }
+// Returns: { calories_target, protein_target, training_split, sessions_per_week, focus }
+// No AI calls. Deterministic. Reads/writes in-memory stores only.
+
+const CALORIE_DELTAS = {
+  'increase calories': 200,
+  'reduce calories':  -200,
+  'maintain':          0,
+};
+
+const GOAL_FOCUS = {
+  fat_loss:        'Fat Loss — Caloric Deficit + Hypertrophy',
+  muscle_gain:     'Muscle Gain — Progressive Overload',
+  maintenance:     'Maintenance — General Fitness',
+  general_fitness: 'General Fitness — Balanced Training',
+  strength:        'Strength — Intensity Focus',
+};
+
+// Map user-supplied goal → internal goal key (maintenance → general_fitness)
+function normaliseGoal(goal) {
+  return goal === 'maintenance' ? 'general_fitness' : goal;
+}
+
+const generateFromCheckIn = ({ user_id, goal: rawGoal, experience, days_per_week, check_in }) => {
+  // ── Input validation ──────────────────────────────────────────────────────
+  const errors = [];
+  if (!user_id)                     errors.push('user_id');
+  if (!rawGoal)                     errors.push('goal');
+  if (!experience)                  errors.push('experience');
+  if (!days_per_week)               errors.push('days_per_week');
+  if (!check_in?.recommendation)    errors.push('check_in.recommendation');
+  if (errors.length) {
+    return { error: 'validation_failed', missing_fields: errors, message: 'Required fields missing.' };
+  }
+
+  const goal        = normaliseGoal(rawGoal);
+  const days        = Math.min(6, Math.max(2, parseInt(days_per_week, 10)));
+  const expKey      = ['beginner','intermediate','advanced'].includes(experience) ? experience : 'beginner';
+  const recKey      = check_in.recommendation.toLowerCase().trim();
+  const calorieDelta = CALORIE_DELTAS[recKey] ?? 0;
+
+  // ── Base calories: read from stored profile, fall back to 2000 ─────────────
+  const profile    = getProfile(user_id);
+  const baseCalories = profile?.target_calories ?? 2000;
+  const weightKg     = profile?.weight_kg ?? 70;
+
+  const calories_target = Math.max(1200, baseCalories + calorieDelta);
+
+  // ── Protein target (2.2g/kg floor applied internally) ────────────────────
+  const { protein_g } = computeMacros(calories_target, goal, weightKg);
+
+  // ── Training split ────────────────────────────────────────────────────────
+  const training_split = SPLIT_MAP[expKey]?.[days] || 'Full Body x3';
+
+  // ── Persist updated calories to profile (if profile exists) ──────────────
+  if (profile && calorieDelta !== 0) {
+    updateProfile(user_id, { target_calories: calories_target });
+  }
+
+  // ── Persist summary plan to planStore ────────────────────────────────────
+  const result = {
+    calories_target,
+    protein_target:    protein_g,
+    training_split,
+    sessions_per_week: days,
+    focus:             GOAL_FOCUS[goal] || GOAL_FOCUS.general_fitness,
+  };
+  setPlan(user_id, { ...result, generated_at: new Date().toISOString() });
+
+  return result;
+};
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 const generate = async ({ user_id }) => {
@@ -462,4 +536,4 @@ const generate = async ({ user_id }) => {
   return { plan };
 };
 
-module.exports = { generate };
+module.exports = { generate, generateFromCheckIn };

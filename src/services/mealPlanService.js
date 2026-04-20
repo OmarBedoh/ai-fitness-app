@@ -397,6 +397,64 @@ function buildDay(dayName, dayIndex, targetCalories, profile) {
   return { day: dayName, meals, daily_totals };
 }
 
+// ── Target-driven meal generator ─────────────────────────────────────────────
+// POST /api/meals — self-contained, no profile required.
+// Input: { user_id, calories_target, protein_target, meals_per_day }
+// Output: { meals: [{ name, calories, protein, example_foods }] }
+// Deterministic. No AI. No external APIs.
+
+const MEAL_TEMPLATES = {
+  3: ['Breakfast', 'Lunch', 'Dinner'],
+  4: ['Breakfast', 'Lunch', 'Dinner', 'Snack'],
+  5: ['Breakfast', 'Lunch', 'Afternoon Snack', 'Dinner', 'Evening Snack'],
+};
+
+// Simple example foods per meal slot — portable, no API needed
+const EXAMPLE_FOODS = {
+  'Breakfast':        ['eggs', 'oats', 'fruit'],
+  'Lunch':            ['chicken', 'rice', 'vegetables'],
+  'Dinner':           ['salmon', 'sweet potato', 'greens'],
+  'Snack':            ['protein shake', 'almonds', 'berries'],
+  'Afternoon Snack':  ['cottage cheese', 'rice cakes', 'berries'],
+  'Evening Snack':    ['Greek yogurt', 'almonds'],
+};
+
+const generateFromTargets = ({ user_id, calories_target, protein_target, meals_per_day }) => {
+  // ── Validation ────────────────────────────────────────────────────────────
+  const errors = [];
+  if (!user_id)          errors.push('user_id');
+  if (!calories_target)  errors.push('calories_target');
+  if (!protein_target)   errors.push('protein_target');
+  if (!meals_per_day)    errors.push('meals_per_day');
+  if (errors.length) {
+    return { error: 'validation_failed', missing_fields: errors, message: 'Required fields missing.' };
+  }
+
+  const count = Math.min(5, Math.max(3, parseInt(meals_per_day, 10)));
+  const cals  = Math.round(Number(calories_target));
+  const prot  = Math.round(Number(protein_target));
+
+  if (cals <= 0)  return { error: 'validation_failed', message: 'calories_target must be greater than 0.' };
+  if (prot <= 0)  return { error: 'validation_failed', message: 'protein_target must be greater than 0.' };
+
+  const names = MEAL_TEMPLATES[count];
+
+  // ── Even split — last meal absorbs rounding remainder ─────────────────────
+  const perMealCals = Math.floor(cals / count);
+  const perMealProt = Math.floor(prot / count);
+  const calRemainder  = cals - perMealCals  * count;
+  const protRemainder = prot - perMealProt * count;
+
+  const meals = names.map((name, i) => ({
+    name,
+    calories:      perMealCals  + (i === count - 1 ? calRemainder  : 0),
+    protein:       perMealProt  + (i === count - 1 ? protRemainder : 0),
+    example_foods: EXAMPLE_FOODS[name] || ['protein source', 'carb source', 'vegetables'],
+  }));
+
+  return { meals };
+};
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 const generate = async ({ user_id, week_start }) => {
@@ -462,4 +520,4 @@ const swap = async ({ user_id, week_start, day, slot, reason }) => {
   return { swapped_slot: { day, slot, meal: scaled } };
 };
 
-module.exports = { generate, swap };
+module.exports = { generate, swap, generateFromTargets };
